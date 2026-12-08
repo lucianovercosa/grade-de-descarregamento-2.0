@@ -461,7 +461,7 @@ export async function importDatabaseFromJson(
       .map((r) => buildPublicStatusFromVehicle(r.id, r.data));
 
     if (publicRecords.length > 0) {
-      onProgress?.(`Sincronizando ${publicRecords.length} link(s) público(s)...`);
+      onProgress?.(`Sincronizando ${publicRecords.length} registro(s) de monitoramento...`);
       const pRes = await writeRecordsInBatches(targetDb, 'public_status', publicRecords, overwriteExisting);
       results.push({
         collection: 'public_status',

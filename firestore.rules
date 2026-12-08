@@ -150,7 +150,7 @@ service cloud.firestore {
     }
 
     match /public_status/{token} {
-      allow get: if isValidId(token);
+      allow get: if isValidId(token) && isStaff();
       allow list: if isAdminUser();
       allow create, update: if isValidId(token) && isStaff() && isValidPublicStatusDoc(incoming());
       allow delete: if isValidId(token) && isStaff();

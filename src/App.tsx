@@ -16,7 +16,7 @@ import { ChatWidget } from './components/ChatWidget';
 import { OperatorView } from './components/OperatorView';
 import { RestoreVehicles } from './components/RestoreVehicles';
 
-function MainApp() {
+function MainApp({ publicToken }: { publicToken: string | null }) {
   const { user, loading, bootstrapRequired } = useAuth();
   const [activeView, setActiveView] = useState('dashboard');
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
@@ -39,6 +39,10 @@ function MainApp() {
 
   if (user.must_change_password) {
     return <ChangePassword />;
+  }
+
+  if (publicToken) {
+    return <PublicStatus token={publicToken} />;
   }
 
   if (user.role.toLowerCase() === 'tv' || activeView === 'tv') {
@@ -189,13 +193,9 @@ export default function App() {
     );
   }
 
-  if (publicToken) {
-    return <PublicStatus token={publicToken} />;
-  }
-
   return (
     <AuthProvider>
-      <MainApp />
+      <MainApp publicToken={publicToken} />
     </AuthProvider>
   );
 }

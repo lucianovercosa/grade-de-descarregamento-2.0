@@ -99,7 +99,7 @@
     },
     "PublicStatus": {
       "title": "PublicStatus",
-      "description": "Public QR tracking projection for a vehicle.",
+      "description": "Private tracking projection for a vehicle (authenticated staff only).",
       "type": "object",
       "properties": {
         "vehicle_id": { "type": "string", "maxLength": 128 },
@@ -167,7 +167,7 @@
     },
     "public_status/{token}": {
       "schema": { "$ref": "#/entities/PublicStatus" },
-      "description": "Public tracking status for QR codes."
+      "description": "Private tracking status for authenticated vehicle monitors."
     },
     "system/{docId}": {
       "schema": { "$ref": "#/entities/SystemConfig" },

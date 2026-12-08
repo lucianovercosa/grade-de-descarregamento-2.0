@@ -593,7 +593,7 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
               <QRCode value={publicUrl} size={32} />
             </div>
             <div className="flex flex-col text-xs justify-center">
-              <span className="font-bold text-white/80">Link Público</span>
+              <span className="font-bold text-white/80">Monitor Privado</span>
               <a href={publicUrl} target="_blank" rel="noreferrer" className="text-blue-400 hover:text-blue-300 underline truncate w-32">Acessar Monitor</a>
             </div>
           </div>
