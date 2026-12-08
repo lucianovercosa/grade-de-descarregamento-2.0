@@ -63,7 +63,7 @@ export function TVMode({ onBack }: { onBack?: () => void }) {
   });
 
   return (
-    <div className="min-h-screen bg-[#0A0A0B] text-[#E0E0E0] p-8 font-sans overflow-y-auto relative">
+    <div className="min-h-dvh bg-[#060A12] text-[#E7F5FF] p-4 sm:p-6 lg:p-8 font-sans overflow-y-auto relative">
       {alertText && (
         <div className="fixed bottom-8 right-8 z-50 animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="bg-yellow-500/20 border-2 border-yellow-400 text-yellow-400 font-bold px-8 py-5 rounded-2xl shadow-[0_0_30px_rgba(250,204,21,0.4)] flex items-center gap-4 max-w-[90vw] text-left">
@@ -73,13 +73,13 @@ export function TVMode({ onBack }: { onBack?: () => void }) {
         </div>
       )}
 
-      <div className="flex justify-between items-center mb-8 border-b border-white/10 pb-6">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6 sm:mb-8 border-b border-white/10 pb-5 sm:pb-6 min-w-0">
+        <div className="min-w-0">
           <Logo />
         </div>
-        <div className="flex items-center gap-6 text-xl font-bold text-white/80">
-          <span className="font-mono uppercase tracking-wider">{format(currentTime, "dd 'DE' MMMM 'DE' yyyy ' - ' eeee ' - ' HH:mm:ss", { locale: ptBR }).toUpperCase()}</span>
-          <div className="flex gap-2 items-center">
+        <div className="flex min-w-0 flex-col sm:items-end gap-3 text-sm sm:text-base lg:text-xl font-bold text-white/80">
+          <span className="font-mono uppercase tracking-wide break-words">{format(currentTime, "dd 'DE' MMMM 'DE' yyyy ' - ' eeee ' - ' HH:mm:ss", { locale: ptBR }).toUpperCase()}</span>
+          <div className="flex flex-wrap gap-2 items-center">
             <button 
               onClick={() => {
                 if (sortBy === 'chronological') setSortBy('sequenceDesc');
@@ -98,7 +98,7 @@ export function TVMode({ onBack }: { onBack?: () => void }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 lg:gap-6">
         {sortedVehicles.map(v => {
             const badgeColor = 
               v.progress_status === 'TRIAGEM' ? 'text-orange-400' :

@@ -58,8 +58,8 @@ export function ResponsiblesManager() {
 
   if (isAdding) {
     return (
-      <div className="bg-[#15151A] rounded-xl border border-white/10 p-6 max-w-2xl text-white font-sans">
-        <h2 className="text-sm font-bold text-white/80 mb-6 uppercase tracking-widest">Novo Responsável</h2>
+      <div className="bg-[#15151A] w-full min-w-0 rounded-xl border border-white/10 p-3 text-white font-sans sm:p-6">
+        <h2 className="text-base sm:text-lg font-bold text-white/90 mb-6 uppercase tracking-wide">Novo responsável</h2>
         <form onSubmit={handleSave} className="flex flex-col gap-4">
           <label className="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-white/40 font-bold">
             Nome do Responsável
@@ -94,9 +94,9 @@ export function ResponsiblesManager() {
   }
 
   return (
-    <div className="bg-[#15151A] rounded-xl border border-white/10 p-6 text-white max-w-4xl font-sans">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-sm font-bold text-white/80 uppercase tracking-widest">Responsáveis</h2>
+    <div className="bg-[#15151A] w-full min-w-0 rounded-xl border border-white/10 p-3 text-white font-sans sm:p-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
+        <h2 className="text-base sm:text-lg font-bold text-white/90 uppercase tracking-wide">Responsáveis</h2>
         <button onClick={() => setIsAdding(true)} className="bg-blue-600 text-white text-[10px] font-bold py-2 px-4 rounded hover:bg-blue-700 transition-colors uppercase tracking-widest">
           Adicionar Responsável
         </button>

@@ -2,7 +2,165 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.@:\\- ]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isPrimaryOwner() {
+      return isSignedIn()
+        && request.auth.token.email == 'lucianovercosa@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function hasActiveProfile() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    function isAdminUser() {
+      return isPrimaryOwner() || (
+        hasActiveProfile()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isStaff() {
+      return isPrimaryOwner() || hasActiveProfile();
+    }
+
+    function isValidVehicle(data) {
+      return data.plate is string && data.plate.size() > 0 && data.plate.size() <= 64
+        && data.progress_status is string && data.progress_status.size() > 0 && data.progress_status.size() <= 64
+        && data.progress_percent is number && data.progress_percent >= 0 && data.progress_percent <= 100;
+    }
+
+    function isValidUserDoc(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 200
+        && data.role is string && data.role.size() > 0 && data.role.size() <= 64
+        && data.active is bool;
+    }
+
+    function isValidRoleDoc(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.permissions is list && data.permissions.size() <= 50;
+    }
+
+    function isValidProductDoc(data) {
+      return data.code is string && data.code.size() > 0 && data.code.size() <= 128
+        && data.description is string && data.description.size() <= 1000;
+    }
+
+    function isValidResponsibleDoc(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 200;
+    }
+
+    function isValidChatMessageDoc(data) {
+      return data.text is string && data.text.size() > 0 && data.text.size() <= 4000
+        && data.user_id is string && data.user_id.size() > 0 && data.user_id.size() <= 128
+        && data.user_name is string && data.user_name.size() > 0 && data.user_name.size() <= 200;
+    }
+
+    function isValidPublicStatusDoc(data) {
+      return data.plate is string && data.plate.size() > 0 && data.plate.size() <= 64
+        && data.progress_status is string && data.progress_status.size() > 0 && data.progress_status.size() <= 64
+        && data.progress_percent is number && data.progress_percent >= 0 && data.progress_percent <= 100;
+    }
+
+    match /system/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isAdminUser();
+      allow create, update: if isValidId(docId) && (
+        isAdminUser() || (
+          docId == 'bootstrap'
+          && isSignedIn()
+          && !exists(/databases/$(database)/documents/system/bootstrap)
+          && incoming().admin_uid == request.auth.uid
+        )
+      );
+      allow delete: if isValidId(docId) && isPrimaryOwner();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isSignedIn() && (request.auth.uid == userId || isStaff()));
+      allow list: if isStaff();
+      allow create: if isValidId(userId) && isValidUserDoc(incoming()) && (
+        isAdminUser() || (
+          isSignedIn()
+          && request.auth.uid == userId
+          && !exists(/databases/$(database)/documents/system/bootstrap)
+        )
+      );
+      allow update: if isValidId(userId) && isValidUserDoc(incoming()) && (
+        isAdminUser() || (
+          isSignedIn()
+          && request.auth.uid == userId
+          && incoming().role == resource.data.role
+          && incoming().active == resource.data.active
+        )
+      );
+      allow delete: if isValidId(userId) && isAdminUser();
+    }
+
+    match /roles/{roleId} {
+      allow get: if isValidId(roleId) && isSignedIn();
+      allow list: if isStaff();
+      allow create, update: if isValidId(roleId) && isAdminUser() && isValidRoleDoc(incoming());
+      allow delete: if isValidId(roleId) && isAdminUser();
+    }
+
+    match /vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && isStaff();
+      allow list: if isStaff();
+      allow create, update: if isValidId(vehicleId) && isStaff() && isValidVehicle(incoming());
+      allow delete: if isValidId(vehicleId) && isStaff();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isStaff();
+      allow list: if isStaff();
+      allow create, update: if isValidId(productId) && isStaff() && isValidProductDoc(incoming());
+      allow delete: if isValidId(productId) && isStaff();
+    }
+
+    match /responsibles/{responsibleId} {
+      allow get: if isValidId(responsibleId) && isStaff();
+      allow list: if isStaff();
+      allow create, update: if isValidId(responsibleId) && isStaff() && isValidResponsibleDoc(incoming());
+      allow delete: if isValidId(responsibleId) && isStaff();
+    }
+
+    match /chat_messages/{messageId} {
+      allow get: if isValidId(messageId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(messageId) && isStaff() && isValidChatMessageDoc(incoming()) && (isPrimaryOwner() || incoming().user_id == request.auth.uid);
+      allow update: if isValidId(messageId) && isAdminUser() && isValidChatMessageDoc(incoming());
+      allow delete: if isValidId(messageId) && isStaff();
+    }
+
+    match /public_status/{token} {
+      allow get: if isValidId(token);
+      allow list: if isAdminUser();
+      allow create, update: if isValidId(token) && isStaff() && isValidPublicStatusDoc(incoming());
+      allow delete: if isValidId(token) && isStaff();
+    }
+
+    match /progress_events/{eventId} {
+      allow get: if isValidId(eventId) && isStaff();
+      allow list: if isStaff();
+      allow create, update: if isValidId(eventId) && isStaff();
+      allow delete: if isValidId(eventId) && isAdminUser();
     }
   }
 }

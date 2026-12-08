@@ -89,8 +89,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setBootstrapRequired(false);
         const role = String(profile.role || '').toLowerCase();
         const roleId = String(profile.role_id || role.replace(/\s+/g, '-'));
-        const roleSnap = roleId ? await getDoc(doc(db, 'roles', roleId)) : null;
-        const roleData = roleSnap?.exists() ? roleSnap.data() : null;
+        let roleData: any = null;
+        if (roleId) {
+          try {
+            const roleSnap = await getDoc(doc(db, 'roles', roleId));
+            roleData = roleSnap.exists() ? roleSnap.data() : null;
+          } catch {
+            roleData = null;
+          }
+        }
 
         let permissions: string[] = [];
         if (Array.isArray(profile.permissions)) {

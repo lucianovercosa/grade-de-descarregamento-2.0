@@ -66,8 +66,8 @@ export function ProductsManager() {
   };
 
   return (
-    <div className="bg-[#15151A] rounded-xl border border-white/10 p-6 max-w-2xl shadow-sm text-white font-sans">
-      <h2 className="text-sm font-bold text-white/80 mb-6 uppercase tracking-widest">Base de Produtos</h2>
+    <div className="bg-[#15151A] w-full min-w-0 rounded-xl border border-white/10 p-3 shadow-sm text-white font-sans sm:p-6">
+      <h2 className="text-base sm:text-lg font-bold text-white/90 mb-6 uppercase tracking-wide">Base de produtos</h2>
       
       <div className="flex flex-col gap-4 mb-6">
         <p className="text-sm text-white/60">
