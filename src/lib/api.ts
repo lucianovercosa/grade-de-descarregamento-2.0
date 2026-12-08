@@ -1,39 +1,87 @@
 import { db } from '../firebase';
-import { collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc, writeBatch } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDocs,
+  getDoc,
+  setDoc,
+  deleteDoc,
+  writeBatch,
+  runTransaction,
+} from 'firebase/firestore';
 
 export const API_URL = '/api';
 
-export function getToken() { return localStorage.getItem('token'); }
-export function setToken(token: string) { localStorage.setItem('token', token); }
-export function clearToken() { localStorage.removeItem('token'); }
+export function getToken() {
+  return localStorage.getItem('token');
+}
+export function setToken(token: string) {
+  localStorage.setItem('token', token);
+}
+export function clearToken() {
+  localStorage.removeItem('token');
+}
 
 function getCollectionFromEndpoint(endpoint: string) {
-  // e.g. "/vehicles" -> "vehicles"
-  // e.g. "/vehicles/123" -> coll: "vehicles", id: "123"
   const parts = endpoint.split('/').filter(Boolean);
   if (parts.length === 1) return { coll: parts[0], id: null };
   if (parts.length === 2) return { coll: parts[0], id: parts[1] };
   return { coll: null, id: null };
 }
 
+function buildPublicStatusPayload(vehicle: any, vehicleId?: string) {
+  return {
+    vehicle_id: vehicleId || vehicle.id,
+    public_token: vehicle.public_token,
+    daily_sequence: vehicle.daily_sequence,
+    plate: vehicle.plate,
+    driver: vehicle.driver || '',
+    supplier: vehicle.supplier || '',
+    forklift_name: vehicle.forklift_name || '',
+    invoice_number: vehicle.invoice_number || '',
+    progress_status: vehicle.progress_status,
+    progress_percent: vehicle.progress_percent,
+    attachments: vehicle.attachments || [],
+    updated_at: vehicle.updated_at || new Date().toISOString(),
+  };
+}
+
+async function syncPublicStatus(vehicle: any, vehicleId?: string) {
+  if (vehicle?.public_token) {
+    await setDoc(doc(db, 'public_status', vehicle.public_token), buildPublicStatusPayload(vehicle, vehicleId));
+  }
+}
+
 export const api = {
   get: async (endpoint: string): Promise<any> => {
-    // Edge case: if asking for me/auth, just return mock
-    if (endpoint.includes('/auth/')) return {};
+    if (endpoint.includes('/auth/')) {
+      throw new Error('Use Firebase Authentication for sign-in.');
+    }
 
     const { coll, id } = getCollectionFromEndpoint(endpoint);
     if (!coll) return [];
-    
+
     if (id) {
       const d = await getDoc(doc(db, coll, id));
       return d.exists() ? { id: d.id, ...d.data() } : null;
     } else {
       const snap = await getDocs(collection(db, coll));
-      return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     }
   },
+
+  getPublicVehicle: async (token: string): Promise<any> => {
+    const publicSnap = await getDoc(doc(db, 'public_status', token));
+    if (publicSnap.exists()) {
+      return publicSnap.data();
+    }
+    return null;
+  },
+
   post: async (endpoint: string, body: any): Promise<any> => {
-    if (endpoint.includes('/auth/')) return { token: 'mock', user: {} };
+    if (endpoint.includes('/auth/')) {
+      throw new Error('Use Firebase Authentication for sign-in.');
+    }
 
     if (endpoint === '/products/batch') {
       const batch = writeBatch(db);
@@ -44,53 +92,155 @@ export const api = {
         batch.set(ref, data);
       });
       await batch.commit();
-      return { success: true };
+      return { success: true, count: body.items.length };
     }
 
     const { coll } = getCollectionFromEndpoint(endpoint);
     if (!coll) return null;
 
-    let ref;
-    let dataToSave = { ...body };
+    const dataToSave = { ...body };
     const docId = body.id ? String(body.id) : null;
-    
+    const ref = docId ? doc(db, coll, docId) : doc(collection(db, coll));
     if (docId) {
-      ref = doc(db, coll, docId);
       delete dataToSave.id;
-    } else {
-      ref = doc(collection(db, coll));
     }
-    
+
     await setDoc(ref, dataToSave);
+    if (coll === 'vehicles') {
+      await syncPublicStatus(dataToSave, ref.id);
+    }
     return { id: ref.id, ...dataToSave };
   },
+
   put: async (endpoint: string, body: any) => {
-    if (endpoint.includes('/auth/')) return {};
+    if (endpoint.includes('/auth/')) {
+      throw new Error('Use Firebase Authentication for account changes.');
+    }
 
     const { coll, id } = getCollectionFromEndpoint(endpoint);
     if (!coll || !id) return null;
-    
+
     const ref = doc(db, coll, id);
     const dataToSave = { ...body };
     delete dataToSave.id;
-    
-    // In case the document doesn't exist, setDoc with merge is safer
+
     await setDoc(ref, dataToSave, { merge: true });
+    if (coll === 'vehicles') {
+      const updatedSnap = await getDoc(ref);
+      if (updatedSnap.exists()) {
+        await syncPublicStatus(updatedSnap.data(), id);
+      }
+    }
     return { id, ...dataToSave };
   },
+
+  acceptUnload: async (vehicleId: string, operatorUid: string, operatorName: string): Promise<boolean> => {
+    const ref = doc(db, 'vehicles', vehicleId);
+    const now = new Date().toISOString();
+
+    return runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return false;
+      const current = snap.data();
+
+      const canStartQueue = ['ANALISE CONCLUIDO', 'AGUARDO DESCARGA'].includes(current.progress_status);
+      const canClaimOrphan = current.progress_status === 'EM DESCARREGO' && !current.forklift_user_id;
+      if (!canStartQueue && !canClaimOrphan) {
+        return false;
+      }
+
+      const stagePatch = canStartQueue
+        ? {
+            progress_status: 'EM DESCARREGO',
+            progress_percent: 85,
+            unload_started_at: now,
+          }
+        : {};
+
+      tx.update(ref, {
+        forklift_user_id: operatorUid,
+        forklift_name: operatorName,
+        ...stagePatch,
+        updated_at: now,
+      });
+
+      if (current.public_token) {
+        tx.set(
+          doc(db, 'public_status', current.public_token),
+          buildPublicStatusPayload(
+            {
+              ...current,
+              ...stagePatch,
+              forklift_name: operatorName,
+              updated_at: now,
+            },
+            vehicleId
+          )
+        );
+      }
+
+      return true;
+    });
+  },
+
+  finishUnload: async (vehicleId: string, operatorUid: string): Promise<boolean> => {
+    const ref = doc(db, 'vehicles', vehicleId);
+    const now = new Date().toISOString();
+
+    return runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return false;
+      const current = snap.data();
+
+      if (current.progress_status !== 'EM DESCARREGO' || current.forklift_user_id !== operatorUid) {
+        return false;
+      }
+
+      tx.update(ref, {
+        progress_status: 'RECEBIDO',
+        progress_percent: 100,
+        finished_at: now,
+        updated_at: now,
+      });
+
+      if (current.public_token) {
+        tx.set(
+          doc(db, 'public_status', current.public_token),
+          buildPublicStatusPayload(
+            {
+              ...current,
+              progress_status: 'RECEBIDO',
+              progress_percent: 100,
+              updated_at: now,
+            },
+            vehicleId
+          )
+        );
+      }
+
+      return true;
+    });
+  },
+
   delete: async (endpoint: string) => {
     const { coll, id } = getCollectionFromEndpoint(endpoint);
     if (!coll) return;
-    
+
     if (id) {
+      if (coll === 'vehicles') {
+        const snap = await getDoc(doc(db, coll, id));
+        const token = snap.exists() ? snap.data().public_token : null;
+        if (token) {
+          await deleteDoc(doc(db, 'public_status', token));
+        }
+      }
       await deleteDoc(doc(db, coll, id));
     } else {
-      // Clear entire collection (used for chat_messages reset)
       const snap = await getDocs(collection(db, coll));
       const batch = writeBatch(db);
-      snap.docs.forEach(d => batch.delete(d.ref));
+      snap.docs.forEach((d) => batch.delete(d.ref));
       await batch.commit();
     }
     return { success: true };
-  }
+  },
 };

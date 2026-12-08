@@ -4,7 +4,7 @@ import { Vehicle, PROGRESS_OPTIONS, PROGRESS_PERCENT } from '../types';
 import { useAuth } from '../AuthContext';
 import { differenceInMinutes, parseISO, format } from 'date-fns';
 import QRCode from 'react-qr-code';
-import { Truck, BellRing } from 'lucide-react';
+import { Truck, BellRing, Pencil, Clock, Check, X } from 'lucide-react';
 import { playNotificationSound, speakNotification } from '../audio';
 import * as XLSX from 'xlsx';
 import DatePicker from 'react-multi-date-picker';
@@ -45,6 +45,11 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
   const [sortBy, setSortBy] = useState<'chronological' | 'sequenceDesc' | 'sequenceAsc'>('chronological');
   
   const [previewAtt, setPreviewAtt] = useState<{name: string, url: string, type: string} | null>(null);
+  const [editingTimeVehicleId, setEditingTimeVehicleId] = useState<string | null>(null);
+  const [editingTimeField, setEditingTimeField] = useState<'started_at' | 'finished_at'>('started_at');
+  const [editDate, setEditDate] = useState<string>('');
+  const [editTime, setEditTime] = useState<string>('');
+  const [isSavingTime, setIsSavingTime] = useState(false);
   const prevStatuses = useRef<Record<string, string>>({});
   const [, setTick] = useState(0);
 
@@ -92,7 +97,10 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
     return () => clearInterval(intId);
   }, []);
 
-  const availableDates = Array.from(new Set(vehicles.map(v => v.created_at ? format(parseISO(v.created_at), 'yyyy-MM-dd') : ''))).filter(Boolean).sort().reverse() as string[];
+  const availableDates = Array.from(new Set(vehicles.map(v => {
+    const dStr = v.started_at || v.created_at;
+    return dStr ? format(parseISO(dStr), 'yyyy-MM-dd') : '';
+  }))).filter(Boolean).sort().reverse() as string[];
 
   const handleStatusChange = async (vehicleId: string, nextStatus: string) => {
     try {
@@ -132,6 +140,65 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
       setConfirmDeleteId(null);
     } catch (e: any) {
       alert('Erro: ' + e.message);
+    }
+  };
+
+  const handleStartEditTime = (v: Vehicle, field: 'started_at' | 'finished_at' = 'started_at', e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setEditingTimeVehicleId(v.id || null);
+    setEditingTimeField(field);
+    const rawDateStr = field === 'started_at' ? (v.started_at || v.created_at) : v.finished_at;
+    if (rawDateStr) {
+      try {
+        const parsed = parseISO(rawDateStr);
+        if (!isNaN(parsed.getTime())) {
+          setEditDate(format(parsed, 'yyyy-MM-dd'));
+          setEditTime(format(parsed, 'HH:mm'));
+          return;
+        }
+      } catch {}
+    }
+    const now = new Date();
+    setEditDate(format(now, 'yyyy-MM-dd'));
+    setEditTime(format(now, 'HH:mm'));
+  };
+
+  const handleCancelEditTime = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setEditingTimeVehicleId(null);
+  };
+
+  const handleSetTimeToNow = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const now = new Date();
+    setEditDate(format(now, 'yyyy-MM-dd'));
+    setEditTime(format(now, 'HH:mm'));
+  };
+
+  const handleSaveTime = async (vehicleId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (!editDate || !editTime) return;
+    setIsSavingTime(true);
+    try {
+      const [year, month, day] = editDate.split('-').map(Number);
+      const [hour, min] = editTime.split(':').map(Number);
+      const dateObj = new Date(year, (month || 1) - 1, day || 1, hour || 0, min || 0, 0);
+      const finalIso = !isNaN(dateObj.getTime()) ? dateObj.toISOString() : new Date().toISOString();
+      const nowIso = new Date().toISOString();
+
+      const updateData: any = {
+        [editingTimeField]: finalIso,
+        updated_at: nowIso
+      };
+
+      await api.put(`/vehicles/${vehicleId}`, updateData);
+
+      setVehicles(prev => prev.map(v => v.id === vehicleId ? { ...v, ...updateData } : v));
+      setEditingTimeVehicleId(null);
+    } catch (err: any) {
+      alert('Erro ao atualizar: ' + (err.message || 'Erro desconhecido'));
+    } finally {
+      setIsSavingTime(false);
     }
   };
 
@@ -295,7 +362,7 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
     const publicUrl = `${window.location.origin}/status/${v.public_token}`;
 
     return (
-      <div key={v.id} className={`bg-[#15151A] rounded-xl border-l-4 ${progressColor} border-y border-r ${glowEffect} p-5 flex flex-col gap-2 min-w-[300px] w-80 shrink-0 transition-all hover:bg-[#1A1A20]`}>
+      <div key={v.id} className={`bg-[#15151A] rounded-xl border-l-4 ${progressColor} border-y border-r ${glowEffect} p-4 sm:p-5 flex flex-col gap-2 min-w-0 w-full transition-all hover:bg-[#1A1A20]`}>
         <div className="flex flex-col gap-3">
           <div className="flex justify-between items-start gap-2">
             <div className="min-w-0 flex-1">
@@ -323,37 +390,120 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
         </div>
 
         {/* Times Grid */}
-        <div className="grid grid-cols-4 gap-2 mt-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
           <div className="bg-white/5 border border-white/10 p-2 rounded flex flex-col items-center justify-center text-center">
-            <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest whitespace-nowrap">Espera</span>
+            <span className="text-[9px] text-white/50 uppercase font-bold tracking-wide whitespace-nowrap">Espera</span>
             <span className="text-xs font-mono text-white whitespace-nowrap">{waitTime}</span>
           </div>
           <div className="bg-white/5 border border-white/10 p-2 rounded flex flex-col items-center justify-center text-center">
-            <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest whitespace-nowrap">Análise</span>
+            <span className="text-[9px] text-white/50 uppercase font-bold tracking-wide whitespace-nowrap">Análise</span>
             <span className="text-xs font-mono text-white whitespace-nowrap">{analysisTime}</span>
           </div>
           <div className="bg-white/5 border border-white/10 p-2 rounded flex flex-col items-center justify-center text-center">
-            <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest whitespace-nowrap">Descarga</span>
+            <span className="text-[9px] text-white/50 uppercase font-bold tracking-wide whitespace-nowrap">Descarga</span>
             <span className="text-xs font-mono text-white whitespace-nowrap">{unloadTime}</span>
           </div>
           <div className="bg-white/5 border border-white/10 p-2 rounded flex flex-col items-center justify-center text-center">
-            <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest whitespace-nowrap">Total ASA</span>
+            <span className="text-[9px] text-white/50 uppercase font-bold tracking-wide whitespace-nowrap">Total ASA</span>
             <span className="text-xs font-mono text-white whitespace-nowrap">{totalTime}</span>
           </div>
         </div>
 
-        <div className="flex justify-between items-center bg-black/20 border border-white/5 p-2 rounded mt-2">
-          <div className="flex flex-col">
-            <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest">Entrada</span>
-            <span className="text-xs font-mono text-white/80">{v.started_at ? format(parseISO(v.started_at), 'dd/MM HH:mm') : '-'}</span>
-          </div>
-          {v.finished_at && (
-            <div className="flex flex-col text-right">
-              <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest">Término</span>
-              <span className="text-xs font-mono text-[#39FF14] drop-shadow-[0_0_8px_rgba(57,255,20,0.8)]">{format(parseISO(v.finished_at), 'dd/MM HH:mm')}</span>
+        {editingTimeVehicleId === v.id ? (
+          <div className="bg-gradient-to-r from-blue-950/70 via-slate-900/90 to-blue-950/60 border-2 border-blue-500/50 rounded-lg p-3 mt-2 flex flex-col gap-2.5 shadow-xl animate-fadeIn">
+            <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300 flex items-center gap-1.5">
+                <Clock size={12} className="text-blue-400" />
+                Editar {editingTimeField === 'started_at' ? 'Entrada' : 'Término'}
+              </span>
+              <button
+                type="button"
+                onClick={handleSetTimeToNow}
+                className="text-[9px] font-bold text-blue-200 hover:text-white bg-blue-600/40 hover:bg-blue-600/70 px-2 py-0.5 rounded border border-blue-400/30 uppercase tracking-wider transition-colors cursor-pointer"
+                title="Preencher com o momento exato de agora"
+              >
+                Agora
+              </button>
             </div>
-          )}
-        </div>
+            
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-[9px] uppercase tracking-wider text-white/70 font-bold">
+                Data
+                <input
+                  type="date"
+                  value={editDate}
+                  onChange={e => setEditDate(e.target.value)}
+                  className="bg-black/80 border border-white/20 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-400 font-mono font-bold"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[9px] uppercase tracking-wider text-white/70 font-bold">
+                Hora
+                <input
+                  type="time"
+                  value={editTime}
+                  onChange={e => setEditTime(e.target.value)}
+                  className="bg-black/80 border border-white/20 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-400 font-mono font-bold"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end items-center gap-2 pt-1 border-t border-white/10">
+              <button
+                type="button"
+                onClick={handleCancelEditTime}
+                disabled={isSavingTime}
+                className="px-2.5 py-1 text-[10px] font-bold uppercase rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white border border-white/10 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleSaveTime(v.id!, e)}
+                disabled={isSavingTime}
+                className="px-3 py-1 text-[10px] font-bold uppercase rounded bg-blue-600 hover:bg-blue-500 text-white border border-blue-400/50 transition-colors flex items-center gap-1 shadow cursor-pointer"
+              >
+                <Check size={12} />
+                {isSavingTime ? 'Salvando...' : 'Salvar'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex justify-between items-center bg-black/20 border border-white/5 p-2 rounded mt-2">
+            <div 
+              onClick={(e) => handleStartEditTime(v, 'started_at', e)}
+              className="flex flex-col cursor-pointer group hover:bg-blue-500/15 p-1 -m-1 rounded transition-all border border-transparent hover:border-blue-500/40"
+              title="Clique para editar a data e hora de entrada"
+            >
+              <div className="flex items-center gap-1">
+                <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest group-hover:text-blue-300 transition-colors">
+                  Entrada
+                </span>
+                <Pencil size={9} className="opacity-40 group-hover:opacity-100 text-blue-400 transition-opacity" />
+              </div>
+              <span className="text-xs font-mono text-white/90 group-hover:text-blue-200 transition-colors underline decoration-dotted decoration-white/20 underline-offset-2">
+                {v.started_at ? format(parseISO(v.started_at), 'dd/MM HH:mm') : 'Definir'}
+              </span>
+            </div>
+
+            {v.finished_at && (
+              <div 
+                onClick={(e) => handleStartEditTime(v, 'finished_at', e)}
+                className="flex flex-col text-right cursor-pointer group hover:bg-emerald-500/15 p-1 -m-1 rounded transition-all border border-transparent hover:border-emerald-500/40"
+                title="Clique para editar a data e hora de término"
+              >
+                <div className="flex items-center justify-end gap-1">
+                  <span className="text-[9px] text-white/40 uppercase font-bold tracking-widest group-hover:text-emerald-300 transition-colors">
+                    Término
+                  </span>
+                  <Pencil size={9} className="opacity-40 group-hover:opacity-100 text-emerald-400 transition-opacity" />
+                </div>
+                <span className="text-xs font-mono text-[#39FF14] drop-shadow-[0_0_8px_rgba(57,255,20,0.8)] group-hover:brightness-125 transition-all underline decoration-dotted decoration-emerald-500/30 underline-offset-2">
+                  {format(parseISO(v.finished_at), 'dd/MM HH:mm')}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Items Dropdown */}
         {v.items && v.items.length > 0 && !isSimple && (
@@ -474,6 +624,7 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
             <tr>
               <th className="px-4 py-3 font-bold">Seq</th>
               <th className="px-4 py-3 font-bold">Placa</th>
+              <th className="px-4 py-3 font-bold">Entrada</th>
               <th className="px-4 py-3 font-bold">Motorista/Transp.</th>
               <th className="px-4 py-3 font-bold">Forn./NF</th>
               <th className="px-4 py-3 font-bold">Status</th>
@@ -511,6 +662,17 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
                 <tr key={v.id} className="hover:bg-white/5 transition-colors">
                   <td className="px-4 py-3 font-mono text-white/60">{v.daily_sequence}º</td>
                   <td className="px-4 py-3 font-mono text-blue-400 font-bold">{v.plate}</td>
+                  <td className="px-4 py-3 font-mono">
+                    <button
+                      type="button"
+                      onClick={(e) => handleStartEditTime(v, 'started_at', e)}
+                      className="flex items-center gap-1.5 text-white/80 hover:text-blue-300 group cursor-pointer transition-colors p-1 -m-1 rounded hover:bg-white/5"
+                      title="Clique para editar a data e hora de entrada"
+                    >
+                      <span>{v.started_at ? format(parseISO(v.started_at), 'dd/MM HH:mm') : '-'}</span>
+                      <Pencil size={10} className="opacity-40 group-hover:opacity-100 text-blue-400 transition-opacity" />
+                    </button>
+                  </td>
                   <td className="px-4 py-3">
                     <div className="font-bold text-white">{v.driver || '-'}</div>
                     <div className="text-white/40 text-[9px] mt-0.5">{v.transporter || '-'}</div>
@@ -555,7 +717,7 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
             })}
             {vehicleList.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-white/40 italic text-sm">
+                <td colSpan={11} className="px-4 py-8 text-center text-white/40 italic text-sm">
                   Nenhum veículo encontrado.
                 </td>
               </tr>
@@ -589,23 +751,23 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
         </div>
       )}
       
-      <header className="border-b border-white/10 bg-[#0F0F12]/50 backdrop-blur flex flex-col xl:flex-row items-start xl:items-center justify-between p-4 gap-4 rounded-xl relative z-50">
-        <div className="shrink-0">
-          <h1 className="text-sm font-bold text-white/80">Monitor de Operações</h1>
-          <p className="text-[10px] text-white/40 uppercase tracking-widest">Acompanhe os veículos por etapa e tempo de operação.</p>
+      <header className="border-b border-white/10 bg-[#0F0F12]/50 backdrop-blur flex flex-col xl:flex-row items-start xl:items-center justify-between p-3 sm:p-4 gap-4 rounded-xl relative z-20 min-w-0">
+        <div className="min-w-0 xl:shrink-0">
+          <h1 className="text-base sm:text-lg font-bold text-white/90">Monitor de operações</h1>
+          <p className="text-xs sm:text-sm text-white/55">Acompanhe veículos por etapa e tempo de operação.</p>
         </div>
-        <div className="flex gap-2 items-center flex-wrap lg:flex-nowrap w-full xl:w-auto justify-start xl:justify-end">
-          <button onClick={handleExportJSON} className="shrink-0 whitespace-nowrap px-3 py-1.5 bg-yellow-600/20 text-yellow-400 border border-yellow-500/30 text-xs font-bold rounded hover:bg-yellow-600/30 transition-colors uppercase tracking-wider flex items-center gap-2">
+        <div className="flex gap-2 items-center flex-wrap w-full xl:w-auto justify-start xl:justify-end min-w-0">
+          <button onClick={handleExportJSON} className="shrink-0 whitespace-nowrap px-3 py-2 bg-yellow-600/20 text-yellow-400 border border-yellow-500/30 text-xs font-bold rounded hover:bg-yellow-600/30 transition-colors uppercase tracking-wider flex items-center gap-2">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Backup JSON
           </button>
-          <button onClick={handleExportExcel} className="shrink-0 whitespace-nowrap px-3 py-1.5 bg-green-600/20 text-green-400 border border-green-500/30 text-xs font-bold rounded hover:bg-green-600/30 transition-colors uppercase tracking-wider flex items-center gap-2">
+          <button onClick={handleExportExcel} className="shrink-0 whitespace-nowrap px-3 py-2 bg-green-600/20 text-green-400 border border-green-500/30 text-xs font-bold rounded hover:bg-green-600/30 transition-colors uppercase tracking-wider flex items-center gap-2">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Exportar Excel
           </button>
           {hasPermission('manage_vehicles') && (
-            <button onClick={() => onEditVehicle(null)} className="shrink-0 whitespace-nowrap px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded hover:bg-blue-700 transition-colors uppercase tracking-wider">
-              Novo Descarrego
+            <button onClick={() => onEditVehicle(null)} className="shrink-0 whitespace-nowrap px-3 py-2 bg-blue-600 text-white text-xs font-bold rounded hover:bg-blue-700 transition-colors uppercase tracking-wider">
+              Novo veículo
             </button>
           )}
           <input 
@@ -613,7 +775,7 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
             placeholder="Buscar placa..." 
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            className="w-28 sm:w-32 shrink-0 bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-500 text-white"
+            className="w-full sm:w-40 sm:flex-1 xl:flex-none xl:w-40 min-w-0 bg-black/40 border border-white/10 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white"
           />
 
           <details className="relative group z-50 shrink-0">
@@ -653,7 +815,7 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
               }}
               format="DD/MM/YYYY"
               placeholder="Datas..."
-              inputClass="bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500 w-32 cursor-pointer"
+              inputClass="bg-black/40 border border-white/10 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 w-36 cursor-pointer"
               className="bg-dark"
             />
           </div>
@@ -664,14 +826,14 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
               else if (sortBy === 'sequenceDesc') setSortBy('sequenceAsc');
               else setSortBy('chronological');
             }}
-            className="shrink-0 bg-black/40 border border-white/10 rounded px-3 py-1.5 text-xs focus:outline-none focus:border-blue-500 text-white hover:bg-white/5 transition-colors uppercase tracking-widest font-bold flex items-center gap-2"
+            className="shrink-0 bg-black/40 border border-white/10 rounded px-3 py-2 text-xs focus:outline-none focus:border-blue-500 text-white hover:bg-white/5 transition-colors uppercase tracking-wider font-bold flex items-center gap-2"
           >
             {sortBy === 'chronological' ? 'Chegada' : sortBy === 'sequenceDesc' ? 'Maior p/ Menor' : 'Menor p/ Maior'}
           </button>
 
-          <select value={view} onChange={(e) => setView(e.target.value as any)} className="shrink-0 bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs focus:outline-none focus:border-blue-500 text-white">
-            <option value="cards">Cards Completos</option>
-            <option value="simple">Cards Simples</option>
+          <select value={view} onChange={(e) => setView(e.target.value as any)} className="w-full sm:w-auto min-w-0 bg-black/40 border border-white/10 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white">
+            <option value="cards">Cartões completos</option>
+            <option value="simple">Cartões simples</option>
             <option value="list">Lista</option>
           </select>
 
@@ -695,10 +857,10 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-9 gap-2 lg:gap-4">
         <div 
           onClick={() => setSelectedStatuses([])}
-          className={`cursor-pointer bg-[#15151A] rounded-xl border shadow-[0_0_15px_rgba(255,255,255,0.1)] border-white/20 p-2 h-16 flex flex-col items-center justify-center gap-1 transition-all hover:bg-[#1A1A20] relative overflow-hidden ${selectedStatuses.length === 0 ? 'ring-2 ring-white/50' : 'opacity-60'}`}
+          className={`cursor-pointer bg-[#15151A] rounded-xl border shadow-[0_0_15px_rgba(255,255,255,0.1)] border-white/20 p-2 min-h-16 flex flex-col items-center justify-center gap-1 transition-all hover:bg-[#1A1A20] relative overflow-hidden ${selectedStatuses.length === 0 ? 'ring-2 ring-white/50' : 'opacity-60'}`}
         >
           <div className="absolute top-0 left-0 w-full h-1 bg-white/40"></div>
-          <span className="text-[9px] uppercase tracking-wider text-white/60 text-center font-bold leading-tight">TODOS</span>
+          <span className="text-[10px] sm:text-xs uppercase tracking-wide text-white/70 text-center font-bold leading-tight">Todos</span>
           <span className="text-xl font-bold font-mono text-white/80">{baseFiltered.length}</span>
         </div>
         {PROGRESS_OPTIONS.map(status => {
@@ -734,10 +896,10 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
                   prev.includes(status) ? prev.filter(s => s !== status) : [...prev, status]
                 );
               }}
-              className={`cursor-pointer bg-[#15151A] rounded-xl border ${cardGlow} p-2 h-16 flex flex-col items-center justify-center gap-1 transition-all hover:bg-[#1A1A20] relative overflow-hidden ${isSelected ? 'ring-2 ring-white/50' : (selectedStatuses.length > 0 ? 'opacity-40' : '')}`}
+              className={`cursor-pointer bg-[#15151A] rounded-xl border ${cardGlow} p-2 min-h-16 flex flex-col items-center justify-center gap-1 transition-all hover:bg-[#1A1A20] relative overflow-hidden ${isSelected ? 'ring-2 ring-white/50' : (selectedStatuses.length > 0 ? 'opacity-40' : '')}`}
             >
               <div className={`absolute top-0 left-0 w-full h-1 ${textColor.replace('text-', 'bg-').replace('400', '500')}`}></div>
-              <span className="text-[9px] uppercase tracking-wider text-white/60 text-center font-bold leading-tight">{status}</span>
+              <span className="text-[10px] sm:text-xs uppercase tracking-wide text-white/70 text-center font-bold leading-tight break-words">{status}</span>
               <span className={`text-xl font-bold font-mono ${textColor}`}>{count}</span>
             </div>
           )
@@ -746,35 +908,96 @@ export function Dashboard({ onEditVehicle }: DashboardProps) {
 
       <div className="flex flex-col gap-8">
         <section>
-          <h2 className="text-[10px] text-white/40 uppercase tracking-widest font-bold mb-4">Carros em andamento ({activeVehicles.length})</h2>
+          <h2 className="text-sm sm:text-base text-white/60 uppercase tracking-wide font-bold mb-4">Veículos em andamento ({activeVehicles.length})</h2>
           {view === 'list' ? renderTable(activeVehicles) : (
-            <div className="flex gap-4 overflow-x-auto pb-4 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 items-stretch min-w-0">
               {activeVehicles.map(v => renderCard(v, view === 'simple'))}
-              {activeVehicles.length === 0 && <div className="text-white/40 italic text-sm">Nenhum veículo em andamento.</div>}
+              {activeVehicles.length === 0 && <div className="text-white/50 italic text-sm sm:col-span-2 xl:col-span-3 2xl:col-span-4">Nenhum veículo em andamento.</div>}
             </div>
           )}
         </section>
         
         <section className="pt-6 border-t border-white/10">
-          <h2 className="text-[10px] text-white/40 uppercase tracking-widest font-bold mb-4">Carros retornaram ao remetente ({returnedVehicles.length})</h2>
+          <h2 className="text-sm sm:text-base text-white/60 uppercase tracking-wide font-bold mb-4">Veículos retornados ao remetente ({returnedVehicles.length})</h2>
           {view === 'list' ? renderTable(returnedVehicles) : (
-            <div className="flex gap-4 overflow-x-auto pb-4 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 items-stretch min-w-0">
               {returnedVehicles.map(v => renderCard(v, view === 'simple'))}
-              {returnedVehicles.length === 0 && <div className="text-white/40 italic text-sm">Nenhum veículo retornou ao remetente.</div>}
+              {returnedVehicles.length === 0 && <div className="text-white/50 italic text-sm sm:col-span-2 xl:col-span-3 2xl:col-span-4">Nenhum veículo retornou ao remetente.</div>}
             </div>
           )}
         </section>
 
         <section className="pt-6 border-t border-white/10">
-          <h2 className="text-[10px] text-white/40 uppercase tracking-widest font-bold mb-4">Carros finalizados ({finishedVehicles.length})</h2>
+          <h2 className="text-sm sm:text-base text-white/60 uppercase tracking-wide font-bold mb-4">Veículos finalizados ({finishedVehicles.length})</h2>
           {view === 'list' ? renderTable(finishedVehicles) : (
-            <div className="flex gap-4 overflow-x-auto pb-4 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 items-stretch min-w-0">
               {finishedVehicles.map(v => renderCard(v, view === 'simple'))}
-              {finishedVehicles.length === 0 && <div className="text-white/40 italic text-sm">Nenhum veículo finalizado.</div>}
+              {finishedVehicles.length === 0 && <div className="text-white/50 italic text-sm sm:col-span-2 xl:col-span-3 2xl:col-span-4">Nenhum veículo finalizado.</div>}
             </div>
           )}
         </section>
       </div>
+
+      {editingTimeVehicleId && view === 'list' && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#15151A] border-2 border-blue-500/50 rounded-xl p-5 max-w-sm w-full flex flex-col gap-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-blue-300 flex items-center gap-1.5">
+                <Clock size={14} className="text-blue-400" />
+                Editar {editingTimeField === 'started_at' ? 'Entrada' : 'Término'}
+              </span>
+              <button
+                type="button"
+                onClick={handleSetTimeToNow}
+                className="text-[10px] font-bold text-blue-200 hover:text-white bg-blue-600/40 hover:bg-blue-600/70 px-2 py-0.5 rounded border border-blue-400/30 uppercase tracking-wider transition-colors cursor-pointer"
+              >
+                Agora
+              </button>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wider text-white/70 font-bold">
+                Data
+                <input
+                  type="date"
+                  value={editDate}
+                  onChange={e => setEditDate(e.target.value)}
+                  className="bg-black/80 border border-white/20 rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-400 font-mono font-bold"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wider text-white/70 font-bold">
+                Hora
+                <input
+                  type="time"
+                  value={editTime}
+                  onChange={e => setEditTime(e.target.value)}
+                  className="bg-black/80 border border-white/20 rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-400 font-mono font-bold"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end items-center gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={handleCancelEditTime}
+                disabled={isSavingTime}
+                className="px-3 py-1.5 text-xs font-bold uppercase rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white border border-white/10 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleSaveTime(editingTimeVehicleId, e)}
+                disabled={isSavingTime}
+                className="px-4 py-1.5 text-xs font-bold uppercase rounded bg-blue-600 hover:bg-blue-500 text-white border border-blue-400/50 transition-colors flex items-center gap-1 shadow cursor-pointer"
+              >
+                <Check size={13} />
+                {isSavingTime ? 'Salvando...' : 'Salvar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

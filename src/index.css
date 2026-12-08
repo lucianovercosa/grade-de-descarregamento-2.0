@@ -1,1 +1,20 @@
 @import "tailwindcss";
+
+body {
+  color: #e7f5ff;
+  background:
+    radial-gradient(at 18% 0, #1a56912e, transparent 42rem),
+    radial-gradient(at 100% 55%, #271e7024, transparent 38rem),
+    #060a12;
+  width: 100%;
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  overflow-x: hidden;
+}
+
+.futuristic-panel {
+  box-shadow: 0 18px 50px #00000047, inset 0 1px #ffffff0a;
+  background: linear-gradient(145deg, #101d2ff5, #090f1bfa) !important;
+  border-color: #4da6dc3d !important;
+}

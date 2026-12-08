@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
 import { Login } from './components/Login';
+import { BootstrapAdmin } from './components/BootstrapAdmin';
 import { Layout } from './components/Layout';
 import { Dashboard } from './components/Dashboard';
 import { VehicleForm } from './components/VehicleForm';
@@ -12,13 +13,25 @@ import { ChangePassword } from './components/ChangePassword';
 import { ResponsiblesManager } from './components/ResponsiblesManager';
 import { RolesManager } from './components/RolesManager';
 import { ChatWidget } from './components/ChatWidget';
+import { OperatorView } from './components/OperatorView';
+import { RestoreVehicles } from './components/RestoreVehicles';
 
 function MainApp() {
-  const { user, loading } = useAuth();
+  const { user, loading, bootstrapRequired } = useAuth();
   const [activeView, setActiveView] = useState('dashboard');
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#0A0A0B] text-white">Carregando...</div>;
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0A0A0B] text-white">
+        Carregando...
+      </div>
+    );
+  }
+
+  if (!user && bootstrapRequired) {
+    return <BootstrapAdmin />;
+  }
 
   if (!user) {
     return <Login />;
@@ -40,12 +53,12 @@ function MainApp() {
   const renderContent = () => {
     if (activeView === 'vehicles' || editingVehicleId) {
       return (
-        <VehicleForm 
+        <VehicleForm
           vehicleId={editingVehicleId}
           onSaved={() => {
             setEditingVehicleId(null);
             setActiveView('dashboard');
-          }} 
+          }}
           onCancel={() => {
             setEditingVehicleId(null);
             setActiveView('dashboard');
@@ -53,7 +66,7 @@ function MainApp() {
         />
       );
     }
-    
+
     if (activeView === 'users') {
       return <UsersList />;
     }
@@ -66,23 +79,32 @@ function MainApp() {
     if (activeView === 'roles') {
       return <RolesManager />;
     }
+    if (activeView === 'legacy-import' && user.role === 'admin') {
+      return <RestoreVehicles />;
+    }
+    if (activeView === 'operator') {
+      return <OperatorView />;
+    }
 
     return (
-      <Dashboard 
+      <Dashboard
         onEditVehicle={(id) => {
           setEditingVehicleId(id);
           setActiveView('vehicles');
-        }} 
+        }}
       />
     );
   };
 
   return (
     <>
-      <Layout activeView={activeView} onNavigate={(view) => {
-        setActiveView(view);
-        setEditingVehicleId(null);
-      }}>
+      <Layout
+        activeView={activeView}
+        onNavigate={(view) => {
+          setActiveView(view);
+          setEditingVehicleId(null);
+        }}
+      >
         {renderContent()}
       </Layout>
       <ChatWidget />
@@ -95,9 +117,7 @@ export default function App() {
   const [alreadyOpen, setAlreadyOpen] = useState(false);
 
   useEffect(() => {
-    // Check for other open tabs
     const channel = new BroadcastChannel('app-instance-channel');
-    
     channel.postMessage({ type: 'CHECK_INSTANCE' });
 
     const handleMessage = (event: MessageEvent) => {
@@ -131,20 +151,38 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-[#0A0A0B] text-white p-6">
         <div className="bg-[#15151A] p-8 rounded-xl border border-white/10 text-center max-w-md w-full shadow-2xl">
           <div className="w-16 h-16 bg-red-500/20 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
           </div>
           <h2 className="text-xl font-bold mb-2">Sistema já está aberto</h2>
           <p className="text-white/60 text-sm mb-6">
-            Identificamos que o sistema já está sendo executado em outra aba deste navegador. Para evitar conflitos, apenas uma aba pode ficar aberta por vez.
+            Identificamos que o sistema já está sendo executado em outra aba deste navegador. Para evitar conflitos,
+            apenas uma aba pode ficar aberta por vez.
           </p>
-          <button 
-            onClick={() => window.close()} 
+          <button
+            onClick={() => window.close()}
             className="w-full bg-white/10 hover:bg-white/20 text-white py-3 rounded-lg font-bold transition-colors uppercase tracking-wider text-sm"
           >
             Fechar esta aba
           </button>
           <p className="text-[10px] text-white/40 mt-4">
-            Se você tem certeza que não há outra aba, <button onClick={() => setAlreadyOpen(false)} className="underline hover:text-white">clique aqui para forçar a abertura</button>.
+            Se você tem certeza que não há outra aba,{' '}
+            <button onClick={() => setAlreadyOpen(false)} className="underline hover:text-white">
+              clique aqui para forçar a abertura
+            </button>
+            .
           </p>
         </div>
       </div>

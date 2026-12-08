@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
+import { auth } from '../firebase';
 import { useAuth } from '../AuthContext';
 import { Logo } from './Logo';
 import { api } from '../lib/api';
@@ -26,8 +28,14 @@ export function ChangePassword() {
     setLoading(true);
 
     try {
-      await api.post('/auth/change-password', { currentPassword, newPassword });
-      alert('Senha alterada com sucesso! Faça login novamente.');
+      const currentUser = auth.currentUser;
+      if (!currentUser?.email) {
+        throw new Error('Sessão expirada. Entre novamente.');
+      }
+      const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
+      await reauthenticateWithCredential(currentUser, credential);
+      await updatePassword(currentUser, newPassword);
+      await api.put(`/users/${user?.uid}`, { must_change_password: false });
       window.location.reload();
     } catch (err: any) {
       setError(err.message || 'Erro ao alterar senha.');
@@ -40,17 +48,15 @@ export function ChangePassword() {
     <div className="min-h-screen bg-[#0A0A0B] text-[#E0E0E0] flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-[#15151A] rounded-xl shadow-xl p-8 border border-white/10">
         <Logo className="mb-6" />
-        
+
         <h2 className="text-xl font-bold mb-2">Alterar Senha</h2>
         <p className="text-white/50 text-sm mb-6">
           É necessário alterar sua senha padrão para continuar acessando o sistema.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="text-red-400 text-xs">{error}</div>
-          )}
-          
+          {error && <div className="text-red-400 text-xs">{error}</div>}
+
           <label className="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-white/40 font-bold">
             Senha Atual
             <input
@@ -61,7 +67,7 @@ export function ChangePassword() {
               required
             />
           </label>
-          
+
           <label className="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-white/40 font-bold">
             Nova Senha
             <input
